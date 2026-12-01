@@ -758,6 +758,19 @@ function colaHTML() {
     ${m.map((x, i) => `<div class="badbox">No se pudo guardar la venta a ${esc(nice(x.nombre))} (${money(x.total)}): ${esc(x.error)}<br><button class="btn sec small" style="margin-top:6px" data-act="descartarMal" data-i="${i}">Ya la registré de nuevo · quitar</button></div>`).join('')}</div>`;
 }
 
+/* Pantallas del dueño: se muestra al instante lo último que se vio en este celular y se actualiza en cuanto llega lo nuevo. */
+function guardadoLocal(k) { try { const x = JSON.parse(store.get('dc_' + k) || 'null'); return x && S.user && x.u === S.user.nombre ? x.d : null; } catch (e) { return null; } }
+async function rapido(k, fn, args, msg, aplicar) {
+  const viejo = guardadoLocal(k);
+  const vista = S.vista;
+  if (viejo) { aplicar(viejo); render(); }
+  try {
+    const d = viejo ? await call(fn, ...args) : await run(fn, args, msg);
+    try { store.set('dc_' + k, JSON.stringify({ u: S.user.nombre, d: d, t: Date.now() })); } catch (e) {}
+    aplicar(d); if (S.vista === vista) repintarSeguro();
+  } catch (e) { if (viejo) toast('Mostrando lo último guardado: ' + e.message, true); }
+}
+function repintarSeguro() { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest('#app')) return; render(); }
 async function run(fn, args, msg) {
   loading(true, msg);
   try { return await call(fn, ...(args || [])); }
@@ -868,6 +881,13 @@ async function cargar(silencioso) {
   finally { loading(false); }
 }
 
+const GPS = { watch: null };
+function gpsSeguir(on) {
+  if (!navigator.geolocation) return;
+  if (on && GPS.watch == null) {
+    GPS.watch = navigator.geolocation.watchPosition(p => { UB.pos = { lat: p.coords.latitude, lon: p.coords.longitude, precision: Math.round(p.coords.accuracy) }; UB.t = Date.now(); UB.err = null; }, () => {}, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+  } else if (!on && GPS.watch != null) { navigator.geolocation.clearWatch(GPS.watch); GPS.watch = null; }
+}
 function ir(vista, params, sinHistorial) {
   if (!sinHistorial && S.vista !== vista) S.historial.push({ vista: S.vista, params: S.params });
   S.vista = vista; S.params = params || {};
@@ -973,6 +993,7 @@ function render() {
   if (!S.token) return renderLogin();
   if (!S.data) { cargar().then(render); return; }
   $('#app').className = 'app' + (S.vista === 'panel' ? ' wide' : '');
+  gpsSeguir(S.vista === 'venta' || S.vista === 'cobro');
   const V = VISTAS[S.vista] || VISTAS.inicio;
   $('#app').innerHTML = V(S.params);
   renderNav();
@@ -1551,7 +1572,7 @@ function rangoPeriodo(k) {
 async function cargarPanel() {
   const [a, b] = rangoPeriodo(S.panel.periodo);
   S.panel.desde = a; S.panel.hasta = b;
-  try { S.panel.data = await run('apiPanel', [S.token, a, b], 'Armando tu panel…'); render(); } catch (e) {}
+  const P = S.panel; await rapido('panel_' + P.periodo + '_' + a + '_' + b, 'apiPanel', [S.token, a, b], 'Armando tu panel…', d => { if (P.desde === a && P.hasta === b) P.data = d; });
 }
 const pct = (a, b) => b ? Math.round((a - b) / b * 100) : null;
 const delta = (a, b) => { const p = pct(a, b); return p == null ? '' : `<small style="color:var(--${p >= 0 ? 'ok' : 'bad'})">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}% vs periodo anterior</small>`; };
@@ -1766,7 +1787,7 @@ function mapaRutaHTML(R) {
 VISTAS.prestamos = () => {
   if (!esDueno()) return marco('Préstamos', '', '<div class="badbox">Solo el dueño puede ver esto.</div>', true);
   const P = S.prestamos;
-  if (!P) { setTimeout(async () => { try { S.prestamos = await run('apiPrestamos', [S.token], 'Cargando…'); render(); } catch (e) {} }, 0); return marco('Préstamos a trabajadores', 'Cargando…', '<p class="muted">Cargando…</p>', true); }
+  if (!P) { setTimeout(() => rapido('prestamos', 'apiPrestamos', [S.token], 'Cargando…', d => { S.prestamos = d; }), 0); return marco('Préstamos a trabajadores', 'Cargando…', '<p class="muted">Cargando…</p>', true); }
   const T = P.trabajadores;
   const total = T.reduce((s, t) => s + Math.max(0, t.saldo), 0);
   return marco('Préstamos a trabajadores', total ? 'Te deben ' + money(total) : 'Nadie te debe', T.map(t => `
@@ -1826,7 +1847,7 @@ const fmtDiaLargo = k => { if (!k) return 'Sin fecha'; const [y, m, d] = k.split
 VISTAS.agenda = () => {
   if (!esDueno()) return marco('Agenda', '', '<div class="badbox">Solo el dueño puede ver esto.</div>', true);
   const A = S.agenda;
-  if (!A) { setTimeout(async () => { try { S.agenda = await run('apiAgenda', [S.token], 'Cargando agenda…'); render(); } catch (e) {} }, 0); return marco('Agenda', 'Cargando…', '<p class="muted">Cargando…</p>', true); }
+  if (!A) { setTimeout(() => rapido('agenda', 'apiAgenda', [S.token], 'Cargando agenda…', d => { S.agenda = d; }), 0); return marco('Agenda', 'Cargando…', '<p class="muted">Cargando…</p>', true); }
   const p = A.pendientes, venc = p.filter(a => a.faltan != null && a.faltan <= 7), luego = p.filter(a => a.faltan == null || a.faltan > 7);
   return marco('Agenda', p.length + ' pendientes', `
     <button class="btn" data-go="agendaNueva">+ Agregar actividad</button>
@@ -2231,7 +2252,7 @@ VISTAS.reporte = () => {
   const menos = n => { const [y, m, dd] = S.data.hoy.split('-').map(Number); const x = new Date(y, m - 1, dd - n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
   const chips = `<div class="chips">${[[S.data.hoy, 'Hoy'], [menos(1), 'Ayer']].map(([k, t]) => `<button class="chip" data-rdia="${k}" aria-pressed="${R.dia === k}">${t}</button>`).join('')}<input class="inp" type="date" id="rDia" value="${R.dia}" max="${S.data.hoy}" style="width:auto;flex:1;min-width:140px" aria-label="Otro día"></div>`;
   if (!R.data) {
-    setTimeout(async () => { try { R.data = await run('apiReporteDia', [S.token, R.dia], 'Armando el reporte…'); render(); } catch (e) {} }, 0);
+    setTimeout(() => { const dia = R.dia; rapido('rep_' + dia, 'apiReporteDia', [S.token, dia], 'Armando el reporte…', d => { if (R.dia === dia) R.data = d; }); }, 0);
     return marco('Ventas del día', fechaLarga(R.dia), chips + '<p class="muted">Cargando…</p>', true);
   }
   const r = R.data;
@@ -2353,7 +2374,7 @@ VISTAS.sobres = () => {
   S.sob = S.sob || { dia: S.data.hoy, data: null, abierto: null, edit: false };
   const Z = S.sob;
   if (!Z.data) {
-    setTimeout(async () => { try { Z.data = await run('apiSobres', [S.token, Z.dia], 'Contando el efectivo…'); render(); } catch (e) {} }, 0);
+    setTimeout(() => { const dia = Z.dia; rapido('sob_' + dia, 'apiSobres', [S.token, dia], 'Contando el efectivo…', d => { if (Z.dia === dia) Z.data = d; }); }, 0);
     return marco('Sobres del día', fechaLarga(Z.dia), '<p class="muted">Cargando…</p>', true);
   }
   const r = Z.data, P = r.plan;
@@ -2479,7 +2500,7 @@ VISTAS.inventario = () => {
   S.inv = S.inv || { data: null, abierto: null };
   const Z = S.inv;
   if (!Z.data) {
-    setTimeout(async () => { try { Z.data = await run('apiInventario', [S.token], 'Revisando el inventario…'); render(); } catch (e) {} }, 0);
+    setTimeout(() => rapido('inv', 'apiInventario', [S.token], 'Revisando el inventario…', d => { Z.data = d; }), 0);
     return marco('Inventario', '', '<p class="muted">Cargando…</p>', true);
   }
   const D = Z.data, its = D.items;
@@ -2620,7 +2641,7 @@ VISTAS.deudas = () => {
   if (!esDueno()) return marco('Te deben', '', '<div class="badbox">Solo el dueño puede ver esto.</div>', true);
   S.deu = S.deu || { data: null, abierto: null, q: '' };
   const Z = S.deu;
-  if (!Z.data) { setTimeout(async () => { try { Z.data = await run('apiDeudas', [S.token], 'Revisando quién debe…'); render(); } catch (e) {} }, 0); return marco('Te deben', '', '<p class="muted">Cargando…</p>', true); }
+  if (!Z.data) { setTimeout(() => rapido('deudas', 'apiDeudas', [S.token], 'Revisando quién debe…', d => { Z.data = d; }), 0); return marco('Te deben', '', '<p class="muted">Cargando…</p>', true); }
   const D = Z.data, q = Z.q.trim().toLowerCase();
   const lista = D.clientes.filter(c => !q || c.nombre.toLowerCase().indexOf(q) >= 0);
   const max = Math.max(1, ...D.clientes.map(c => c.saldo));
