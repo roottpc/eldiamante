@@ -13,6 +13,39 @@
 <meta name="apple-mobile-web-app-title" content="El Diamante">
 <title>El Diamante</title>
 <script>window.API_URL = "https://script.google.com/macros/s/AKfycbx_myB0-tQoGIjrci5SZh-UAH_F97YgiN--v5nDSFIBrGupZ5LPpLJfTLWLfvLtKxSw4Q/exec";</script>
+<script>window.FBX_LISTO = new Promise(r => { window.__fbxListo = r; setTimeout(() => r(window.FBX || null), 6000); });</script>
+<script type="module">
+/* Firebase (fase 1): lo que ve cada usuario llega guardado en Firebase y se muestra al instante, aun sin señal. */
+try {
+  const B = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const [A, U, F] = await Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]);
+  const app = A.initializeApp({ apiKey: 'AIzaSyAkjBAsFMWVPUYKpEcrsgYMTdgI1UUMEGQ', authDomain: 'eldiamante-91926.firebaseapp.com', projectId: 'eldiamante-91926', storageBucket: 'eldiamante-91926.firebasestorage.app', messagingSenderId: '1026377480092', appId: '1:1026377480092:web:2267d8b151a83b3295ba59' });
+  const auth = U.getAuth(app);
+  let db;
+  try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }
+  catch (e) { db = F.getFirestore(app); }
+  await new Promise(r => { const q = U.onAuthStateChanged(auth, () => { q(); r(); }); });
+  const unzip = async b64 => {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  };
+  window.FBX = {
+    get email() { return auth.currentUser ? auth.currentUser.email : null; },
+    entrar: (e, p) => U.signInWithEmailAndPassword(auth, e, p),
+    salir: () => U.signOut(auth),
+    escuchar(id, cb) {
+      return F.onSnapshot(F.doc(db, 'vistas', id), async snap => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        try { d.datos = await unzip(d.z); } catch (e) { return; }
+        cb(d);
+      }, err => console.warn('Firebase', id, err && err.code));
+    },
+    puedeZip: typeof DecompressionStream !== 'undefined',
+  };
+  window.__fbxListo(window.FBX);
+} catch (e) { console.warn('Firebase no disponible', e); if (window.__fbxListo) window.__fbxListo(null); }
+</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>
 /* Tablero oscuro: negro profundo, líneas finas azul neón, brillo solo en lo principal y lo seleccionado */
@@ -668,7 +701,7 @@ function invalidar() {
   ['rep', 'sob', 'deu', 'inv', 'control', 'hist', 'sep', 'prestamos', 'agenda'].forEach(k => { if (S[k] && typeof S[k] === 'object' && 'data' in S[k]) S[k].data = null; });
   if (S.fac && S.vista !== 'facturaNueva' && S.vista !== 'fiscal') S.fac.data = null;
   if (S.mapa) { S.mapa.vendido = null; S.mapa.zonas = null; S.mapa.manana = null; }
-  if (S.vista !== 'corte') S.precorte = null; S.ruta = null; S.agenda = S.agenda && S.agenda.data !== undefined ? S.agenda : null; S.prestamos = S.prestamos && S.prestamos.data !== undefined ? S.prestamos : null;
+  if (S.vista !== 'corte') S.precorte = null; if (!S.rutaFB) S.ruta = null; S.agenda = S.agenda && S.agenda.data !== undefined ? S.agenda : null; S.prestamos = S.prestamos && S.prestamos.data !== undefined ? S.prestamos : null;
   clearTimeout(REFRESCO); REFRESCO = setTimeout(() => { if (S.token) cargar(true).then(() => { if (S.vista === 'inicio') render(); }); }, 400);
 }
 function call(fn, ...args) {
@@ -757,16 +790,80 @@ try { S.user = JSON.parse(store.get('diamante_user') || 'null'); } catch (e) {}
 const esDueno = () => S.user && S.user.rol === 'DUENO';
 const cliente = id => S.data && S.data.clientes.find(c => c.id === id || (c.ids || []).indexOf(id) >= 0);
 
+/* ============ Firebase (fase 1) ============
+   Apps Script sigue guardando y calculando; Firebase guarda lo que ve cada quien (inicio y ruta)
+   para mostrarlo al instante y actualizar solos todos los celulares cuando alguien registra algo. */
+const FBV = { esc: null, escRuta: null, email: null, atInicio: 0 };
+const hoyMx = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mazatlan' });
+const fbEmailDe = n => (String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '') || 'usuario') + '@eldiamante-91926.app';
+async function fbListo() {
+  const f = window.FBX || await Promise.race([window.FBX_LISTO, new Promise(r => setTimeout(() => r(null), 2500))]);
+  return f && f.puedeZip ? f : null;
+}
+async function fbConectar() {
+  if (!S.token || !S.user || S.user.rol === 'CONTADOR') return null;
+  const f = await fbListo();
+  if (!f) return null;
+  const quiero = fbEmailDe(S.user.nombre);
+  if (f.email !== quiero) {
+    if (FBV.conectando || (FBV.sinServidor && Date.now() - FBV.sinServidor < 600000)) return null;
+    FBV.conectando = true;
+    try { const c = await call0('apiFbLogin', S.token); if (!c) return null; await f.entrar(c.email, c.pass); }
+    catch (e) { FBV.sinServidor = Date.now(); return null; } // el servidor aún no tiene FirebaseSync.gs: sigue como antes
+    finally { FBV.conectando = false; }
+  }
+  if (FBV.email !== quiero) fbEscuchar(f, quiero);
+  return f;
+}
+function fbEscuchar(f, email) {
+  fbSoltar();
+  FBV.email = email;
+  FBV.esc = f.escuchar(email, d => {
+    if (!d.datos || !S.token || d.dia !== hoyMx() || d.at <= FBV.atInicio) return;
+    FBV.atInicio = d.at; aplicarInicio(d.datos); repintar();
+  });
+  FBV.escRuta = f.escuchar('ruta', d => {
+    if (!d.datos || d.dia !== hoyMx()) return;
+    S.ruta = d.datos.ruta; S.rutaManual = d.datos.manual; S.rutaT = Date.now(); S.rutaFB = true;
+    if (S.vista === 'ruta') repintar();
+  });
+}
+function fbSoltar() { try { if (FBV.esc) FBV.esc(); if (FBV.escRuta) FBV.escRuta(); } catch (e) {} FBV.esc = FBV.escRuta = null; FBV.email = null; FBV.atInicio = 0; S.rutaFB = false; }
+function aplicarInicio(d) {
+  S.data = d; ULTIMA_CARGA = Date.now(); S.user = d.user; store.set('diamante_user', JSON.stringify(S.user));
+  if (d.contador) return;
+  if (!AV.timer) iniciarAvisos();
+  setTimeout(enviarCola, 500);
+  if (PUSH.soporta && !PUSH.revisado) { PUSH.revisado = true; revisarPush().then(() => { if (S.vista === 'inicio') render(); }); }
+}
+/* vuelve a pintar la pantalla con datos nuevos, sin estorbar si estás escribiendo algo */
+function repintar() {
+  const a = document.activeElement;
+  if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
+  if (!$('#loading').hidden || !S.data) return;
+  if (['inicio', 'ruta', 'pedidos', 'clientes'].indexOf(S.vista) >= 0 && $('.pinpad') == null) render();
+}
+function fbRefrescarFondo() {
+  if (FBV.refrescando || !S.token) return;
+  FBV.refrescando = true;
+  call0('apiFbRefrescar', S.token).then(r => { if (r) { FBV.atInicio = Date.now(); aplicarInicio(r); repintar(); } })
+    .catch(() => {}).finally(() => { FBV.refrescando = false; });
+}
+
 function salir(silencioso) {
   if (S.token && !silencioso) call('apiLogout', S.token).catch(() => {});
   S.token = null; S.user = null; S.data = null; store.del('diamante_token'); store.del('diamante_user');
+  fbSoltar(); S.ruta = null; S.rutaManual = undefined; try { if (window.FBX) window.FBX.salir(); } catch (e) {}
   clearInterval(AV.timer); AV.timer = null; AV.lista = []; AV.noLeidos = 0; const al = document.getElementById('alerta'); if (al) al.remove();
   renderLogin();
 }
 
 async function cargar(silencioso) {
+  const fb = await fbConectar();
+  if (fb && !S.data) { for (let i = 0; i < 15 && !S.data; i++) await new Promise(r => setTimeout(r, 100)); }
+  if (fb && S.data) { fbRefrescarFondo(); return; } // Firebase ya mostró los datos; se actualizan en segundo plano
   if (!silencioso) loading(true, 'Cargando tu información…');
-  try { S.data = await call('apiInicio', S.token); ULTIMA_CARGA = Date.now(); S.user = S.data.user; store.set('diamante_user', JSON.stringify(S.user)); if (S.data.contador) return; if (!AV.timer) iniciarAvisos(); setTimeout(enviarCola, 500); if (PUSH.soporta && !PUSH.revisado) { PUSH.revisado = true; revisarPush().then(() => { if (S.vista === 'inicio') render(); }); } }
+  try { aplicarInicio(await call('apiInicio', S.token)); if (fb) fbRefrescarFondo(); }
   catch (e) { if (S.token) toast(e.message, true); }
   finally { loading(false); }
 }
@@ -923,7 +1020,7 @@ VISTAS.inicio = () => {
 };
 
 VISTAS.ruta = () => {
-  if (S.ruta && S.rutaT && Date.now() - S.rutaT > 120000) { S.rutaT = Date.now(); call('apiRuta', S.token).then(r => { S.ruta = r; S.rutaT = Date.now(); if (S.vista === 'ruta') render(); }).catch(() => {}); }
+  if (!S.rutaFB && S.ruta && S.rutaT && Date.now() - S.rutaT > 120000) { S.rutaT = Date.now(); call('apiRuta', S.token).then(r => { S.ruta = r; S.rutaT = Date.now(); if (S.vista === 'ruta') render(); }).catch(() => {}); }
   const R = S.ruta;
   if (!R) { setTimeout(async () => { try { S.ruta = await run('apiRuta', [S.token], 'Calculando la ruta de hoy…'); S.rutaT = Date.now(); render(); } catch (e) {} }, 0); return marco('Ruta de hoy', 'Calculando…', '<p class="muted">Calculando…</p>'); }
   const colores = ['var(--v1)', 'var(--v2)', 'var(--v3)', 'var(--v4)'];
