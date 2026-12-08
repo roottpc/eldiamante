@@ -767,7 +767,7 @@ async function rapido(k, fn, args, msg, aplicar) {
   try {
     const d = viejo ? await call(fn, ...args) : await run(fn, args, msg);
     try { store.set('dc_' + k, JSON.stringify({ u: S.user.nombre, d: d, t: Date.now() })); } catch (e) {}
-    aplicar(d); if (S.vista === vista) repintarSeguro();
+    aplicar(d); if (S.vista === vista) { const y = window.scrollY; repintarSeguro(); window.scrollTo(0, y); }
   } catch (e) { if (viejo) toast('Mostrando lo último guardado: ' + e.message, true); }
 }
 function repintarSeguro() { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest('#app')) return; render(); }
@@ -854,13 +854,19 @@ function repintar() {
   const a = document.activeElement;
   if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
   if (!$('#loading').hidden || !S.data) return;
-  if (['inicio', 'ruta', 'pedidos', 'clientes'].indexOf(S.vista) >= 0 && $('.pinpad') == null) render();
+  if (['inicio', 'ruta'].indexOf(S.vista) >= 0 && $('.pinpad') == null) {
+    const y = window.scrollY; render(); window.scrollTo(0, y); // sin brincar hasta arriba
+  }
 }
+/* apiFbRefrescar2 = versión del servidor que no bloquea las ventas. Si el servidor aún no la tiene,
+   solo se pide el inicio propio (apiInicio), que nunca bloquea nada. */
 function fbRefrescarFondo() {
   if (FBV.refrescando || !S.token) return;
   FBV.refrescando = true;
-  call0('apiFbRefrescar', S.token).then(r => { if (r) { FBV.atInicio = Date.now(); aplicarInicio(r); repintar(); } })
-    .catch(() => {}).finally(() => { FBV.refrescando = false; });
+  const fn = FBV.sinRefrescar2 ? 'apiInicio' : 'apiFbRefrescar2';
+  call0(fn, S.token).then(r => { if (r) { FBV.atInicio = Date.now(); aplicarInicio(r); repintar(); } })
+    .catch(e => { if (/servidor|Funci[oó]n|versi[oó]n nueva/i.test(e.message || '')) FBV.sinRefrescar2 = true; })
+    .finally(() => { FBV.refrescando = false; });
 }
 
 function salir(silencioso) {

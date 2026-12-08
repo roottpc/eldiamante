@@ -138,10 +138,13 @@ function fbRefrescar_(para) {
     return propio;
   }));
 }
+/* IMPORTANTE: NO usa el candado del script (LockService). Ese candado lo usan las ventas, salidas y cobros
+   para guardar; si el refresco lo ocupaba, las ventas esperaban y fallaban. Aquí basta una marca en caché. */
 function conLockFb_(fn) {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(25000)) return null; // ya hay un refresco corriendo
-  try { return fn(); } finally { lock.releaseLock(); }
+  const cache = CacheService.getScriptCache();
+  if (cache.get('fb_corriendo')) return null; // ya hay un refresco corriendo
+  cache.put('fb_corriendo', '1', 120);
+  try { return fn(); } finally { cache.remove('fb_corriendo'); }
 }
 
 // ----------------------- lo que llama la app -----------------------
@@ -153,20 +156,24 @@ function apiFbLogin(token) {
   fbGuardar_('usuarios/' + c.email, { nombre: u.nombre, rol: u.rol, at: Date.now() });
   return { email: c.email, pass: c.pass, config: { apiKey: FB.apiKey, projectId: FB.projectId, authDomain: FB.projectId + '.firebaseapp.com' } };
 }
-/** Después de guardar algo: recalcula las vistas de todos y regresa el inicio fresco de quien lo pidió. */
-function apiFbRefrescar(token) {
+/** Después de guardar algo: recalcula las vistas de todos y regresa el inicio fresco de quien lo pidió.
+    Si hubo un refresco hace menos de 30 s, solo regresa el inicio propio (no satura al servidor). */
+function apiFbRefrescar2(token) {
   const u = sesion_(token, 'FACTURAS_O_TODOS');
   if (u.rol === 'CONTADOR') return null;
+  const ult = Number(PropertiesService.getScriptProperties().getProperty('fb_ultimo') || 0);
+  if (Date.now() - ult < 30000) return apiInicio(token);
   const r = fbRefrescar_(u.nombre);
   return r || apiInicio(token); // si otro refresco estaba corriendo, regresa el inicio directo
 }
+function apiFbRefrescar(token) { return apiFbRefrescar2(token); }
 
 // ----------------------- automático -----------------------
 function fbCadaRato() {
   const h = Number(Utilities.formatDate(new Date(), CONFIG.ZONA, 'H'));
   if (h < FB.horaDesde || h >= FB.horaHasta) return;
   const ult = Number(PropertiesService.getScriptProperties().getProperty('fb_ultimo') || 0);
-  if (Date.now() - ult < 4 * 60000) return; // alguien acaba de refrescar
+  if (Date.now() - ult < 9 * 60000) return; // alguien acaba de refrescar
   fbRefrescar_(null);
 }
 
@@ -176,7 +183,7 @@ function fbInstalar() {
   fbToken_();
   fbUsuariosActivos_().forEach(u => fbCuenta_(u.nombre));
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'fbCadaRato').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('fbCadaRato').timeBased().everyMinutes(10).create();
+  ScriptApp.newTrigger('fbCadaRato').timeBased().everyMinutes(15).create();
   fbRefrescar_(null);
   // quitar vistas de usuarios dados de baja
   leer_('USUARIOS_APP').filter(x => up_(x.ACTIVO) === 'NO').forEach(x => { fbBorrar_('vistas/' + fbEmail_(x.NOMBRE)); fbBorrar_('usuarios/' + fbEmail_(x.NOMBRE)); });
