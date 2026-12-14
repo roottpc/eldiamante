@@ -4,7 +4,7 @@
 <button id="b">Copiar todo el código</button><div id="ok"></div><pre id="c">Cargando…</pre>
 <script>
 let code='';
-fetch('apps-script/FirebaseSync.gs?'+Date.now()).then(r=>r.text()).then(t=>{code=t;document.getElementById('c').textContent=t;});
+const F=new URLSearchParams(location.search).get('f')||'FirebaseSync';document.querySelector('h2').textContent='Código de '+F+'.gs';fetch('apps-script/'+F+'.gs?'+Date.now()).then(r=>r.text()).then(t=>{code=t;document.getElementById('c').textContent=t;});
 document.getElementById('b').onclick=async()=>{try{await navigator.clipboard.writeText(code);}catch(e){const a=document.createElement('textarea');a.value=code;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();}
 document.getElementById('ok').textContent='✓ Copiado ('+code.split('\n').length+' líneas). Ahora pégalo en Apps Script.';};
 </script></body></html>
