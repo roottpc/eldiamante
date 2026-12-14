@@ -3549,7 +3549,7 @@ try {
 <img src="icons/icon-192.png" alt="" width="36" height="36" style="border-radius:8px"><span style="flex:1;font-size:14px">Instala El Diamante como app</span>
 <button class="btn small" id="instalarSi" style="width:auto">Instalar</button><button class="btn sec small" id="instalarNo" style="width:auto">✕</button></div>
 <script>
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); }); }).catch(() => {}));
 let pedirInstalar = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedirInstalar = e; try { if (localStorage.getItem('diamante_no_instalar')) return; } catch (x) {} document.getElementById('instalar').hidden = false; });
 document.getElementById('instalarSi').onclick = async () => { document.getElementById('instalar').hidden = true; if (pedirInstalar) { pedirInstalar.prompt(); pedirInstalar = null; } };
