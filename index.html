@@ -1999,43 +1999,47 @@ async function tkCanvas(t) {
   const punteada = () => { for (let x = M; x < W - M; x += 10) g.fillRect(x, y + 6, 6, 2); y += 16; };
   if (TK_LOGO) { const lw = 220, lh = Math.round(TK_LOGO.height * lw / TK_LOGO.width); g.imageSmoothingEnabled = false; g.drawImage(TK_LOGO, (W - lw) / 2, y, lw, lh); y += lh + 8; }
   else centro('EL DIAMANTE', 40, '800');
-  centro('Purificadora de agua · Tepic, Nay.', 18);
+  centro('Purificadora de agua · Tepic, Nay.', 21);
   y += 4; punteada();
-  centro(d.titulo, 24, '800');
-  if (d.fecha) centro(d.fecha, 19);
+  centro(d.titulo, 28, '800');
+  if (d.fecha) centro(d.fecha, 22);
   y += 6;
-  F(17); g.fillText('CLIENTE', M, y); y += 21;
-  F(25, '700'); partir(d.cliente, W - 2 * M).forEach(l => { g.fillText(l, M, y); y += 30; });
+  F(20); g.fillText('CLIENTE', M, y); y += 24;
+  F(30, '800'); partir(d.cliente, W - 2 * M).forEach(l => { g.fillText(l, M, y); y += 36; });
   raya();
   d.items.forEach(it => {
     const prod = it.prod.charAt(0).toUpperCase() + it.prod.slice(1);
-    fila(it.cant + ' ' + prod, it.imp, 23, '600', '700');
-    F(17); g.fillText(it.pu + ' c/u', M + 4, y - 2); y += 22;
+    fila(it.cant + ' ' + prod, it.imp, 27, '700', '800');
+    F(20); g.fillText(it.pu + ' c/u', M + 4, y - 2); y += 28;
   });
   if (d.total != null) {
-    y += 4; const h = 54; g.fillRect(M, y, W - 2 * M, h); g.fillStyle = '#fff';
-    F(26, '800'); g.fillText(d.totEtq, M + 12, y + 15); F(34, '800'); g.textAlign = 'right'; g.fillText(d.total, W - M - 12, y + 10); g.textAlign = 'left';
-    g.fillStyle = '#000'; y += h + 12;
+    y += 8; const h = 72; g.fillRect(M, y, W - 2 * M, h); g.fillStyle = '#fff';
+    F(30, '800'); g.fillText(d.totEtq, M + 12, y + 20); F(42, '800'); g.textAlign = 'right'; g.fillText(d.total, W - M - 12, y + 10); g.textAlign = 'left';
+    g.fillStyle = '#000'; y += h + 16;
   }
-  if (d.pago) fila('Forma de pago', d.pago.charAt(0).toUpperCase() + d.pago.slice(1), 20);
-  if (d.saldo != null) { const debe = parseFloat(d.saldo.replace(/[$,]/g, '')) > 0.5; fila('Saldo pendiente', d.saldo, debe ? 23 : 20, debe ? '800' : '', '800'); }
+  if (d.pago) fila('Forma de pago', d.pago.charAt(0).toUpperCase() + d.pago.slice(1), 24);
+  if (d.saldo != null) { const debe = parseFloat(d.saldo.replace(/[$,]/g, '')) > 0.5; fila('Saldo pendiente', d.saldo, debe ? 27 : 24, debe ? '800' : '', '800'); }
   if (d.link && qrLib) {
     punteada();
     try { const q = qrLib(0, 'M'); q.addData(d.link); q.make(); const n = q.getModuleCount(), cell = Math.max(3, Math.floor(170 / n)), size = n * cell, x0 = Math.round((W - size) / 2);
       for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(x0 + c * cell, y + r * cell, cell, cell);
-      y += size + 8; centro('Escanea para ver tus compras y tu saldo', 17); } catch (e) {}
+      y += size + 8; centro('Escanea para ver tu saldo', 20); } catch (e) {}
   }
   punteada();
-  centro('¡Gracias por su compra!', 23, '800');
-  centro('Si algo no coincide, avísale a Oscar.', 17);
+  centro('¡Gracias por su compra!', 27, '800');
+  centro('Si algo no coincide, avísale a Oscar.', 20);
+  y += 14; punteada();
+  centro('RECIBIDO · FIRMA O SELLO', 21, '700');
+  y += 240; g.fillRect(M + 30, y, W - 2 * M - 60, 2); y += 10;
+  centro('Nombre y firma', 18);
   y += 10;
   const out = document.createElement('canvas'); out.width = W; out.height = Math.ceil(y / 8) * 8; out.getContext('2d').drawImage(cv, 0, 0);
   return out;
 }
 function tkRaster(cv) {
   const W = cv.width, H = cv.height, bw = W / 8, px = cv.getContext('2d').getImageData(0, 0, W, H).data, B = [27, 64];
-  for (let y0 = 0; y0 < H; y0 += 120) {
-    const h = Math.min(120, H - y0); B.push(29, 118, 48, 0, bw & 255, bw >> 8, h & 255, h >> 8);
+  for (let y0 = 0; y0 < H; y0 += 4000) {
+    const h = Math.min(4000, H - y0); B.push(29, 118, 48, 0, bw & 255, bw >> 8, h & 255, h >> 8);
     for (let y = y0; y < y0 + h; y++) for (let xb = 0; xb < bw; xb++) { let v = 0; for (let k = 0; k < 8; k++) { const i = (y * W + xb * 8 + k) * 4; if (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 140) v |= 128 >> k; } B.push(v); }
   }
   B.push(10, 10, 10, 29, 86, 66, 0);
