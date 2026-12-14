@@ -2030,7 +2030,7 @@ async function tkCanvas(t) {
   centro('Si algo no coincide, avísale a Oscar.', 20);
   y += 14; punteada();
   centro('RECIBIDO · FIRMA O SELLO', 21, '700');
-  y += 240; g.fillRect(M + 30, y, W - 2 * M - 60, 2); y += 10;
+  y += 440; g.fillRect(M + 30, y, W - 2 * M - 60, 2); y += 10;
   centro('Nombre y firma', 18);
   y += 10;
   const out = document.createElement('canvas'); out.width = W; out.height = Math.ceil(y / 8) * 8; out.getContext('2d').drawImage(cv, 0, 0);
