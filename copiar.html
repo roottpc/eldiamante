@@ -1,0 +1,10 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Copiar FirebaseSync.gs</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#0b1220;color:#e6edf3}button{width:100%;padding:18px;font-size:20px;font-weight:700;border:0;border-radius:14px;background:#22c3e6;color:#04121a;margin:8px 0 14px}pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:#111a2b;padding:10px;border-radius:10px;max-height:50vh;overflow:auto}#ok{font-size:18px;color:#4ade80;min-height:24px}</style></head>
+<body><h2>Código nuevo de FirebaseSync.gs</h2><p>Toca el botón y luego pégalo en Apps Script.</p>
+<button id="b">Copiar todo el código</button><div id="ok"></div><pre id="c">Cargando…</pre>
+<script>
+let code='';
+fetch('apps-script/FirebaseSync.gs?'+Date.now()).then(r=>r.text()).then(t=>{code=t;document.getElementById('c').textContent=t;});
+document.getElementById('b').onclick=async()=>{try{await navigator.clipboard.writeText(code);}catch(e){const a=document.createElement('textarea');a.value=code;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();}
+document.getElementById('ok').textContent='✓ Copiado ('+code.split('\n').length+' líneas). Ahora pégalo en Apps Script.';};
+</script></body></html>
