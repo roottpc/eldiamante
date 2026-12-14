@@ -1960,12 +1960,93 @@ function tkBytes(t) {
   B.push(GS, 86, 66, 0);
   return B;
 }
-function tkImprimir(t) {
+/* Ticket como imagen (384 puntos = 58 mm): logo, acentos, total en grande y QR del estado de cuenta. */
+function tkDatos(t) {
+  const L = String(t.texto || '').split('\n').map(s => s.replace(/\*/g, '').trim());
+  const d = { titulo: /recibo/i.test(L[1] || '') ? 'RECIBO DE PAGO' : 'TICKET DE VENTA', fecha: ((L[1] || '').split('·')[1] || '').trim(), cliente: '', items: [], total: null, totEtq: 'TOTAL', pago: '', saldo: null, link: '' };
+  L.forEach(s => {
+    let m;
+    if ((m = s.match(/^Cliente:\s*(.+)$/i))) d.cliente = m[1];
+    else if ((m = s.match(/^•\s*(\d+(?:\.\d+)?)\s+(.+?)\s+×\s+(\$[\d,.]+)\s+=\s+(\$[\d,.]+)$/))) d.items.push({ cant: m[1], prod: m[2], pu: m[3], imp: m[4] });
+    else if ((m = s.match(/^Total:\s*(\$[\d,.]+)/i))) d.total = m[1];
+    else if ((m = s.match(/^Pagaste:\s*(\$[\d,.]+)\s*\(?([^)]*)\)?/i))) { d.total = m[1]; d.totEtq = 'PAGÓ'; d.pago = m[2]; }
+    else if ((m = s.match(/^Pago:\s*(.+)$/i))) d.pago = m[1];
+    else if ((m = s.match(/^Saldo pendiente:\s*(\$[\d,.]+)/i))) d.saldo = m[1];
+    else if ((m = s.match(/(https?:\/\/\S+)/))) d.link = m[1];
+  });
+  if (d.total == null && t.total != null) d.total = money(t.total);
+  if (!d.cliente) d.cliente = nice(t.nombre || '');
+  return d;
+}
+let TK_LOGO = null, TK_QR = null;
+function tkCargarImg(src) { return new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; }); }
+function tkCargarQR() {
+  if (TK_QR || window.qrcode) return Promise.resolve(TK_QR = window.qrcode);
+  return new Promise(ok => { const s = document.createElement('script'); s.src = 'qr.js'; s.onload = () => ok(TK_QR = window.qrcode || null); s.onerror = () => ok(null); document.head.appendChild(s); setTimeout(() => ok(TK_QR = window.qrcode || null), 4000); });
+}
+async function tkCanvas(t) {
+  const d = tkDatos(t), W = 384, M = 6;
+  if (!TK_LOGO) TK_LOGO = await tkCargarImg('icons/ticket-logo.png');
+  const qrLib = d.link ? await tkCargarQR() : null;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = 2400;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, cv.height); g.fillStyle = '#000'; g.textBaseline = 'top';
+  const F = (px, w) => g.font = (w || '') + ' ' + px + 'px "Helvetica Neue", Roboto, Arial, sans-serif';
+  let y = 4;
+  const centro = (s, px, w) => { F(px, w); g.textAlign = 'center'; partir(s, W - 2 * M).forEach(l => { g.fillText(l, W / 2, y); y += px * 1.22; }); g.textAlign = 'left'; };
+  const partir = (s, max) => { const out = []; let l = ''; String(s).split(' ').forEach(w => { const p = l ? l + ' ' + w : w; if (g.measureText(p).width <= max || !l) l = p; else { out.push(l); l = w; } }); if (l) out.push(l); return out; };
+  const fila = (a, b, px, w, wb) => { F(px, w); const bw = (F(px, wb || w), g.measureText(b).width); F(px, w); const ls = partir(a, W - 2 * M - bw - 12); ls.forEach((l, i) => { g.fillText(l, M, y); if (i === ls.length - 1) { F(px, wb || w); g.textAlign = 'right'; g.fillText(b, W - M, y); g.textAlign = 'left'; } y += px * 1.25; }); };
+  const raya = (gr) => { g.fillRect(M, y + 6, W - 2 * M, gr || 2); y += 16; };
+  const punteada = () => { for (let x = M; x < W - M; x += 10) g.fillRect(x, y + 6, 6, 2); y += 16; };
+  if (TK_LOGO) { const lw = 220, lh = Math.round(TK_LOGO.height * lw / TK_LOGO.width); g.imageSmoothingEnabled = false; g.drawImage(TK_LOGO, (W - lw) / 2, y, lw, lh); y += lh + 8; }
+  else centro('EL DIAMANTE', 40, '800');
+  centro('Purificadora de agua · Tepic, Nay.', 18);
+  y += 4; punteada();
+  centro(d.titulo, 24, '800');
+  if (d.fecha) centro(d.fecha, 19);
+  y += 6;
+  F(17); g.fillText('CLIENTE', M, y); y += 21;
+  F(25, '700'); partir(d.cliente, W - 2 * M).forEach(l => { g.fillText(l, M, y); y += 30; });
+  raya();
+  d.items.forEach(it => {
+    const prod = it.prod.charAt(0).toUpperCase() + it.prod.slice(1);
+    fila(it.cant + ' ' + prod, it.imp, 23, '600', '700');
+    F(17); g.fillText(it.pu + ' c/u', M + 4, y - 2); y += 22;
+  });
+  if (d.total != null) {
+    y += 4; const h = 54; g.fillRect(M, y, W - 2 * M, h); g.fillStyle = '#fff';
+    F(26, '800'); g.fillText(d.totEtq, M + 12, y + 15); F(34, '800'); g.textAlign = 'right'; g.fillText(d.total, W - M - 12, y + 10); g.textAlign = 'left';
+    g.fillStyle = '#000'; y += h + 12;
+  }
+  if (d.pago) fila('Forma de pago', d.pago.charAt(0).toUpperCase() + d.pago.slice(1), 20);
+  if (d.saldo != null) { const debe = parseFloat(d.saldo.replace(/[$,]/g, '')) > 0.5; fila('Saldo pendiente', d.saldo, debe ? 23 : 20, debe ? '800' : '', '800'); }
+  if (d.link && qrLib) {
+    punteada();
+    try { const q = qrLib(0, 'M'); q.addData(d.link); q.make(); const n = q.getModuleCount(), cell = Math.max(3, Math.floor(170 / n)), size = n * cell, x0 = Math.round((W - size) / 2);
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(x0 + c * cell, y + r * cell, cell, cell);
+      y += size + 8; centro('Escanea para ver tus compras y tu saldo', 17); } catch (e) {}
+  }
+  punteada();
+  centro('¡Gracias por su compra!', 23, '800');
+  centro('Si algo no coincide, avísale a Oscar.', 17);
+  y += 10;
+  const out = document.createElement('canvas'); out.width = W; out.height = Math.ceil(y / 8) * 8; out.getContext('2d').drawImage(cv, 0, 0);
+  return out;
+}
+function tkRaster(cv) {
+  const W = cv.width, H = cv.height, bw = W / 8, px = cv.getContext('2d').getImageData(0, 0, W, H).data, B = [27, 64];
+  for (let y0 = 0; y0 < H; y0 += 120) {
+    const h = Math.min(120, H - y0); B.push(29, 118, 48, 0, bw & 255, bw >> 8, h & 255, h >> 8);
+    for (let y = y0; y < y0 + h; y++) for (let xb = 0; xb < bw; xb++) { let v = 0; for (let k = 0; k < 8; k++) { const i = (y * W + xb * 8 + k) * 4; if (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 140) v |= 128 >> k; } B.push(v); }
+  }
+  B.push(10, 10, 10, 29, 86, 66, 0);
+  return B;
+}
+async function tkImprimir(t) {
   if (!/Android/i.test(navigator.userAgent)) { toast('Para imprimir usa un celular Android con la app RawBT', true); return; }
-  const b = tkBytes(t); let s = ''; b.forEach(x => s += String.fromCharCode(x));
-  const b64 = btoa(s);
-  location.href = 'intent:base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
-  localStorage.setItem('dc_impreso', '1');
+  let b;
+  try { b = tkRaster(await tkCanvas(t)); } catch (e) { b = tkBytes(t); }
+  let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.slice(i, i + 8192));
+  location.href = 'intent:base64,' + btoa(s) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
 }
 VISTAS.ticket = () => {
   const t = S.ticket;
