@@ -2013,7 +2013,7 @@ async function tkCanvas(t) {
     F(20); g.fillText(it.pu + ' c/u', M + 4, y - 2); y += 28;
   });
   if (d.total != null) {
-    y += 8; const h = 72; g.fillRect(M, y, W - 2 * M, h); g.fillStyle = '#fff';
+    y += 8; const h = 72; g.fillRect(M, y, W - 2 * M, 4); g.fillRect(M, y + h - 4, W - 2 * M, 4); g.fillRect(M, y, 4, h); g.fillRect(W - M - 4, y, 4, h);
     F(30, '800'); g.fillText(d.totEtq, M + 12, y + 20); F(42, '800'); g.textAlign = 'right'; g.fillText(d.total, W - M - 12, y + 10); g.textAlign = 'left';
     g.fillStyle = '#000'; y += h + 16;
   }
@@ -2037,12 +2037,17 @@ async function tkCanvas(t) {
   return out;
 }
 function tkRaster(cv) {
-  const W = cv.width, H = cv.height, bw = W / 8, px = cv.getContext('2d').getImageData(0, 0, W, H).data, B = [27, 64];
-  for (let y0 = 0; y0 < H; y0 += 4000) {
-    const h = Math.min(4000, H - y0); B.push(29, 118, 48, 0, bw & 255, bw >> 8, h & 255, h >> 8);
-    for (let y = y0; y < y0 + h; y++) for (let xb = 0; xb < bw; xb++) { let v = 0; for (let k = 0; k < 8; k++) { const i = (y * W + xb * 8 + k) * 4; if (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 140) v |= 128 >> k; } B.push(v); }
+  const W = cv.width, H = cv.height, bw = W / 8, px = cv.getContext('2d').getImageData(0, 0, W, H).data, B = [27, 64, 27, 51, 0];
+  const filas = [];
+  for (let y = 0; y < H; y++) { const f = new Array(bw).fill(0); let neg = false; for (let xb = 0; xb < bw; xb++) { let v = 0; for (let k = 0; k < 8; k++) { const i = (y * W + xb * 8 + k) * 4; if (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 140) v |= 128 >> k; } f[xb] = v; if (v) neg = true; } filas.push(neg ? f : null); }
+  let y = 0;
+  while (y < H) {
+    if (!filas[y]) { let n = 0; while (y < H && !filas[y]) { n++; y++; } while (n > 0) { const k = Math.min(255, n); B.push(27, 74, k); n -= k; } continue; }
+    const ini = y; while (y < H && filas[y] && y - ini < 48) y++;
+    const h = y - ini; B.push(29, 118, 48, 0, bw & 255, bw >> 8, h & 255, h >> 8);
+    for (let r = ini; r < y; r++) for (let xb = 0; xb < bw; xb++) B.push(filas[r][xb]);
   }
-  B.push(10, 10, 10, 29, 86, 66, 0);
+  B.push(27, 50, 10, 10, 10, 29, 86, 66, 0);
   return B;
 }
 async function tkImprimir(t) {
