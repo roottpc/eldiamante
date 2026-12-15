@@ -1963,7 +1963,7 @@ function tkBytes(t) {
 /* Ticket como imagen (384 puntos = 58 mm): logo, acentos, total en grande y QR del estado de cuenta. */
 function tkDatos(t) {
   const L = String(t.texto || '').split('\n').map(s => s.replace(/\*/g, '').trim());
-  const d = { titulo: /recibo/i.test(L[1] || '') ? 'RECIBO DE PAGO' : 'TICKET DE VENTA', fecha: ((L[1] || '').split('·')[1] || '').trim(), cliente: '', items: [], total: null, totEtq: 'TOTAL', pago: '', saldo: null, link: '' };
+  const d = { titulo: /recibo/i.test(L[1] || '') ? 'RECIBO DE PAGO' : /copia/i.test(L[1] || '') ? 'COPIA DE TICKET' : 'TICKET DE VENTA', fecha: ((L[1] || '').split('·')[1] || '').trim(), cliente: '', items: [], total: null, totEtq: 'TOTAL', pago: '', saldo: null, link: '' };
   L.forEach(s => {
     let m;
     if ((m = s.match(/^Cliente:\s*(.+)$/i))) d.cliente = m[1];
@@ -2261,6 +2261,15 @@ function rangoHist() {
   if (H.per === 'dia') return [H.dia || hoy, H.dia || hoy];
   return [hoy, hoy];
 }
+/* Copia del ticket de una venta pasada: junta los productos del mismo cliente, día, hora y forma de pago. */
+function ticketDeHistorial(v) {
+  const items = v.hora ? S.hist.data.filter(x => x.cliente === v.cliente && x.dia === v.dia && x.hora === v.hora && x.metodo === v.metodo) : [v];
+  const m2 = n => '$' + Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), [y, m, dd] = v.dia.split('-'), tot = items.reduce((s, x) => s + x.total, 0);
+  const texto = ['*Purificadora El Diamante*', 'Copia de ticket · ' + dd + '/' + m + '/' + y + (v.hora ? ' ' + v.hora : ''), 'Cliente: ' + nice(v.cliente), '']
+    .concat(items.map(x => '• ' + x.cantidad + ' ' + nomProd(x.producto, x.cantidad) + ' × ' + m2(x.precio) + ' = ' + m2(x.total)))
+    .concat(['', 'Total: *' + m2(tot) + '*', 'Pago: ' + ({ EFECTIVO: 'efectivo', TRANSFERENCIA: 'transferencia', CREDITO: 'a cuenta (fiado)' }[v.metodo] || v.metodo.toLowerCase())]).join('\n');
+  return { tipo: 'venta', texto: texto, total: tot, nombre: v.cliente };
+}
 VISTAS.historial = () => {
   if (!esDueno()) return marco('Historial', '', '<div class="badbox">Solo el dueño puede ver esto.</div>', true);
   S.hist = S.hist || { per: 'hoy', data: null, q: '', abierta: null };
@@ -2285,6 +2294,7 @@ VISTAS.historial = () => {
         <div class="grid2"><label class="f">Cantidad<input class="inp" id="eCant" inputmode="numeric" value="${v.cantidad}"></label><label class="f">Precio c/u<input class="inp" id="ePre" inputmode="decimal" value="${v.precio}"></label></div>
         <div class="seg">${[['EFECTIVO', 'Efectivo'], ['TRANSFERENCIA', 'Transferencia'], ['CREDITO', 'Fiado']].map(([k, t]) => `<button data-emet="${k}" aria-pressed="${(H.met || v.metodo) === k}">${t}</button>`).join('')}</div>
         <div class="btnrow"><button class="btn small" data-act="hvGuardar" data-id="${v.id}">Guardar cambios</button><button class="btn sec small hv-del" data-act="hvBorrar" data-id="${v.id}">Borrar venta</button></div>
+        <button class="btn sec tk-print" data-act="hvImprimir" data-id="${v.id}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>Imprimir ticket</button>
         <small class="muted">Registró ${esc(nice(v.quien || 'sin dato'))}. Cada cambio queda anotado en Actividad.</small></div>` : ''}</div>`;
   };
   const cuerpo = Object.keys(dias).sort().reverse().map(k => {
@@ -3421,6 +3431,7 @@ document.addEventListener('click', async e => {
       if (S.rep.borrar !== d.id) { S.rep.borrar = d.id; b.textContent = '¿Seguro? Toca otra vez'; b.classList.add('confirma'); return; }
       await run('apiBorrarVenta', [S.token, d.id], 'Borrando venta…'); toast('Venta borrada'); S.rep.data = null; S.rep.borrar = null; await cargar(true); render();
     }
+    else if (a === 'hvImprimir') { const v = S.hist && S.hist.data && S.hist.data.find(x => x.id === d.id); if (v) tkImprimir(ticketDeHistorial(v)); }
     else if (a === 'hvGuardar') {
       const r = await run('apiEditarVenta', [S.token, d.id, { cantidad: $('#eCant').value, precio: $('#ePre').value, metodo: S.hist.met || '' }], 'Guardando cambios…');
       toast('Venta corregida: ' + money(r.total)); S.hist.data = null; S.hist.abierta = null; S.panel.data = null; await cargar(true); render();
